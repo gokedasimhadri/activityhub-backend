@@ -5,7 +5,7 @@ const User = require('../models/User');
 const { auth } = require('../middleware/auth');
 const { fetchStudentByRollNumber } = require('../services/studentApiService');
 
-const sign = (u) => jwt.sign({ id: u._id }, process.env.JWT_SECRET || 'activityhub_jwt_secret_aditya_univ', { expiresIn: '7d' });
+const sign = (u) => jwt.sign({ id: u._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
 const pub = (u) => ({
   id: u._id,
   name: u.name,

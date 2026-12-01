@@ -21,7 +21,7 @@ const optionalAuth = async (req, res, next) => {
     if (token) {
       const jwt = require('jsonwebtoken');
       const User = require('../models/User');
-      const { id } = jwt.verify(token, process.env.JWT_SECRET || 'activityhub_jwt_secret_aditya_univ');
+      const { id } = jwt.verify(token, process.env.JWT_SECRET);
       req.user = await User.findById(id).select('-password');
     }
   } catch {
@@ -296,6 +296,9 @@ router.get('/my-registrations', auth, studentAuth, async (req, res) => {
       localFormatted.push({
         _id: r._id,
         registeredAt: r.registeredAt,
+        paymentStatus: r.formData?.paymentStatus || 'FREE',
+        paymentId: r.formData?.paymentId || null,
+        feeAmount: r.formData?.feeAmount || 0,
         formData: r.formData || {},
         activity: {
           _id: act._id || r.activity,
@@ -318,6 +321,113 @@ router.get('/my-registrations', auth, studentAuth, async (req, res) => {
   } catch (err) {
     console.error('Error fetching student registrations:', err);
     res.status(500).json({ message: 'Failed to retrieve your registrations' });
+  }
+});
+
+/**
+ * GET /api/student/my-payments
+ * List current student's payment transactions for registered activities
+ */
+router.get('/my-payments', auth, studentAuth, async (req, res) => {
+  try {
+    const rollNumber = String(req.user.rollNumber || '').toUpperCase().trim();
+    if (!rollNumber) {
+      return res.json({ success: true, count: 0, totalPaid: 0, payments: [] });
+    }
+
+    const unifiedRegs = await unifiedIntegration.getStudentUnifiedRegistrations(rollNumber).catch(() => []);
+
+    const paymentRecords = (unifiedRegs || []).map((u) => {
+      const feeVal = u.feeAmount || u.payment?.amount || 0;
+      const rawStatus = u.paymentStatus || (feeVal > 0 ? (u.isPaid ? 'PAID' : 'PENDING') : 'FREE');
+      const pStatus = String(rawStatus).toUpperCase();
+      const isPaid = pStatus === 'PAID';
+
+      return {
+        _id: u._id,
+        registrationId: u.formData?.registrationId || String(u._id),
+        activityTitle: u.activity?.title || 'University Activity',
+        activityType: u.activity?.activityType || u.typeInfo?.label || 'Activity',
+        department: u.activity?.department || 'University Central',
+        startDate: u.activity?.startDate,
+        endDate: u.activity?.endDate,
+        amount: feeVal,
+        currency: 'INR',
+        paymentStatus: pStatus,
+        isPaid,
+        paymentId: u.paymentId || u.payment?.paymentId || null,
+        orderId: u.payment?.orderId || null,
+        paidAt: u.payment?.paidAt || (isPaid ? u.registeredAt : null),
+        registeredAt: u.registeredAt,
+        studentName: u.formData?.studentName || req.user.name,
+        rollNumber: rollNumber,
+        source: 'UNIFIED_PORTAL'
+      };
+    });
+
+    const totalPaid = paymentRecords
+      .filter((p) => p.isPaid)
+      .reduce((sum, p) => sum + (p.amount || 0), 0);
+
+    const paidCount = paymentRecords.filter((p) => p.isPaid).length;
+    const pendingCount = paymentRecords.filter((p) => p.paymentStatus === 'PENDING').length;
+
+    res.json({
+      success: true,
+      count: paymentRecords.length,
+      paidCount,
+      pendingCount,
+      totalPaid,
+      payments: paymentRecords
+    });
+  } catch (err) {
+    console.error('Error fetching student payments:', err);
+    res.status(500).json({ success: false, message: 'Failed to retrieve payment records' });
+  }
+});
+
+/**
+ * POST /api/student/initiate-payment
+ * Generate or fetch Razorpay order for pending activity registration
+ */
+router.post('/initiate-payment', auth, studentAuth, async (req, res) => {
+  try {
+    const { registrationNumber, activityId } = req.body;
+    const cleanRoll = String(req.user.rollNumber || '').toUpperCase().trim();
+    if (!registrationNumber && !activityId) {
+      return res.status(400).json({ success: false, message: 'Registration number or activity ID is required' });
+    }
+
+    const payOrder = await unifiedIntegration.initiateStudentPayment({
+      registrationNumber: registrationNumber || activityId,
+      rollNumber: cleanRoll,
+      user: req.user
+    });
+
+    return res.json(payOrder);
+  } catch (err) {
+    console.error('Error initiating student payment:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Payment initiation failed' });
+  }
+});
+
+/**
+ * POST /api/student/verify-payment
+ * Verify online Razorpay payment for student registration
+ */
+router.post('/verify-payment', auth, studentAuth, async (req, res) => {
+  try {
+    const { registrationNumber, razorpay_payment_id, razorpay_order_id, razorpay_signature } = req.body;
+    await unifiedIntegration.verifyStudentActivityPayment({
+      registrationNumber,
+      razorpay_payment_id,
+      razorpay_order_id,
+      razorpay_signature
+    });
+    return res.json({ success: true, message: 'Payment verified and registration confirmed! 🎉' });
+  } catch (err) {
+    console.error('Error in student verify-payment:', err);
+    return res.status(500).json({ success: false, message: err.message });
   }
 });
 
