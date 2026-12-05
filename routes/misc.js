@@ -1,12 +1,12 @@
 const router = require('express').Router();
 const ExcelJS = require('exceljs');
-const Activity = require('../models/Activity');
+const IT = require('../models/IT');
 const Participant = require('../models/Participant');
 const { auth } = require('../middleware/auth');
 const { TYPES, DEPARTMENTS } = require('../config/types');
 
 router.get('/meta', async (req, res) => {
-  const years = await Activity.distinct('academicYear');
+  const years = await IT.distinct('academicYear');
   res.json({ types: TYPES, departments: DEPARTMENTS, academicYears: [...new Set([...years, '2025-26', '2026-27'])].sort().reverse() });
 });
 
@@ -17,22 +17,22 @@ const scope = (u, ay) => ({ ...(u.role === 'admin' ? {} : { department: u.depart
 router.get('/stats', async (req, res) => {
   const match = scope(req.user, req.query.academicYear);
   const [byType, byStatus, byMonth, ids] = await Promise.all([
-    Activity.aggregate([{ $match: match }, { $group: { _id: '$type', n: { $sum: 1 } } }]),
-    Activity.aggregate([{ $match: match }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
-    Activity.aggregate([{ $match: match }, { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$startDate' } }, n: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
-    Activity.find(match).distinct('_id')
+    IT.aggregate([{ $match: match }, { $group: { _id: '$type', n: { $sum: 1 } } }]),
+    IT.aggregate([{ $match: match }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
+    IT.aggregate([{ $match: match }, { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$startDate' } }, n: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
+    IT.find(match).distinct('_id')
   ]);
-  const participants = await Participant.countDocuments({ activity: { $in: ids } });
+  const participants = await Participant.countDocuments({ IT: { $in: ids } });
   res.json({ total: ids.length, participants, byType, byStatus, byMonth });
 });
 
-// Excel export laid out like the university data collection forms (approved activities only)
+// Excel export laid out like the university data collection forms (approved events only)
 router.get('/export/:type', async (req, res) => {
   const t = TYPES[req.params.type];
-  if (!t) return res.status(404).json({ message: 'Unknown activity type' });
+  if (!t) return res.status(404).json({ message: 'Unknown IT type' });
   const match = { ...scope(req.user, req.query.academicYear), type: req.params.type, status: 'approved' };
-  const items = await Activity.find(match).sort({ startDate: 1 }).lean();
-  const counts = await Participant.aggregate([{ $match: { activity: { $in: items.map((i) => i._id) } } }, { $group: { _id: '$activity', n: { $sum: 1 } } }]);
+  const items = await IT.find(match).sort({ startDate: 1 }).lean();
+  const counts = await Participant.aggregate([{ $match: { IT: { $in: items.map((i) => i._id) } } }, { $group: { _id: '$IT', n: { $sum: 1 } } }]);
   const cm = Object.fromEntries(counts.map((c) => [String(c._id), c.n]));
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet(t.label.slice(0, 30));

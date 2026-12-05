@@ -1,4 +1,4 @@
-// Activity types, based on Aditya University data collection forms (Form 2, 5, 6)
+// IT types, based on Aditya University data collection forms (Form 2, 5, 6)
 const TYPES = {
   kedar: {
     label: 'kedar', form: 'AUS/Academics/Form2.5', color: '#2b4fd8', fields: [
@@ -20,7 +20,7 @@ const TYPES = {
       { key: 'resourcePerson', label: 'Instructor', type: 'text' }]
   },
   professional_body: {
-    label: 'Professional Body Activity', form: 'AUS/Academics/Form2.8', color: '#7c3aed', fields: [
+    label: 'Professional Body IT', form: 'AUS/Academics/Form2.8', color: '#7c3aed', fields: [
       { key: 'professionalBody', label: 'Professional body (IEEE, CSI...)', type: 'text' },
       { key: 'resourcePerson', label: 'Faculty coordinator / Resource person', type: 'text' }]
   },
@@ -46,8 +46,8 @@ const TYPES = {
       { key: 'kind', label: 'FDP or PDP', type: 'select', options: ['FDP', 'PDP'] },
       { key: 'resourcePerson', label: 'Resource person(s)', type: 'text' }]
   },
-  club_activity: {
-    label: 'Club Activity', form: 'AUS/Student affairs/Form5.5', color: '#ea580c', fields: [
+  club_IT: {
+    label: 'Club IT', form: 'AUS/Student affairs/Form5.5', color: '#ea580c', fields: [
       { key: 'club', label: 'Name of the club', type: 'text' }]
   },
   outreach: {

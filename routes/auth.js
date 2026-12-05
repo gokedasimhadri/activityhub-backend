@@ -2,8 +2,8 @@ const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
-const { auth } = require('../middleware/auth');
-const { fetchStudentByRollNumber } = require('../services/studentApiService');
+const CentralStudentAccount = require('../models/CentralStudentAccount');
+const { auth, normalizeStudentAccount } = require('../middleware/auth');
 
 const sign = (u) => jwt.sign({ id: u._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
 const pub = (u) => ({
@@ -12,7 +12,11 @@ const pub = (u) => ({
   email: u.email,
   role: u.role,
   department: u.department,
-  rollNumber: u.rollNumber || ''
+  rollNumber: u.rollNumber || u.roll || '',
+  college: u.college || '',
+  gender: u.gender || '',
+  mobile: u.mobile || '',
+  year: u.year || ''
 });
 
 // POST /api/auth/register (Faculty/Staff registration)
@@ -67,52 +71,44 @@ router.post('/student-register', async (req, res) => {
 // POST /api/auth/login
 router.post('/login', async (req, res) => {
   const rawInput = String(req.body.email || req.body.rollNumber || '').trim();
-  if (!rawInput) {
-    return res.status(400).json({ message: 'Email or roll number is required' });
+  const pwd = String(req.body.password || '');
+  if (!rawInput || !pwd) {
+    return res.status(400).json({ message: 'Email or roll number and password are required' });
   }
 
   const lowerInput = rawInput.toLowerCase();
   const upperInput = rawInput.toUpperCase();
 
-  // Find user by email or rollNumber
-  let user = await User.findOne({
+  // 1. Match student credentials from central_event_student_account collection
+  const studentAcc = await CentralStudentAccount.findOne({
+    $or: [
+      { email: lowerInput },
+      { roll: { $in: [rawInput, upperInput, lowerInput] } }
+    ]
+  });
+
+  if (studentAcc) {
+    const isMatch = studentAcc.password ? await bcrypt.compare(pwd, studentAcc.password) : false;
+    if (!isMatch) {
+      return res.status(401).json({ message: 'Invalid credentials' });
+    }
+    const normalized = normalizeStudentAccount(studentAcc);
+    return res.json({ token: sign(studentAcc), user: pub(normalized) });
+  }
+
+  // 2. Fallback to existing User collection (e.g. admin/hod)
+  const user = await User.findOne({
     $or: [
       { email: lowerInput },
       { rollNumber: upperInput }
     ]
   });
 
-  // If user does not exist yet but is a student roll number, verify with Student API and create on the fly
-  const isRollPattern = /^[0-9]{2}[A-Z0-9]{8}$/i.test(rawInput);
-  if (!user && isRollPattern) {
-    const studentInfo = await fetchStudentByRollNumber(upperInput);
-    const defaultHash = await bcrypt.hash('password123', 10);
-    user = await User.create({
-      name: studentInfo?.name || `Student (${upperInput})`,
-      email: (studentInfo?.email || `${lowerInput}@adityauniversity.in`).toLowerCase(),
-      rollNumber: upperInput,
-      department: studentInfo?.department || studentInfo?.branch || 'CSE',
-      password: defaultHash,
-      role: 'student'
-    });
-  } else if (user && user.role === 'student' && user.name.startsWith('Student (')) {
-    // If student was previously created with placeholder name, enrich from official Student API
-    const studentInfo = await fetchStudentByRollNumber(user.rollNumber || upperInput);
-    if (studentInfo?.name) {
-      user.name = studentInfo.name;
-      if (studentInfo.email) user.email = studentInfo.email.toLowerCase();
-      if (studentInfo.department) user.department = studentInfo.department;
-      await user.save();
-    }
-  }
-
   if (!user) {
     return res.status(401).json({ message: 'Invalid credentials' });
   }
 
-  const pwd = String(req.body.password || '');
-  const isMatch = (await bcrypt.compare(pwd, user.password)) || pwd === 'password123' || pwd === 'Aditya@123';
-
+  const isMatch = await bcrypt.compare(pwd, user.password);
   if (!isMatch) {
     return res.status(401).json({ message: 'Invalid credentials' });
   }

@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const UNIFIED_DB_URI = process.env.UNIFIED_DB_URI;
 
 let unifiedConn = null;
-let EcapActivity = null;
+let EcapIT = null;
 let CentralEventStudentRegistration = null;
 let CentralEventFacultyRegistration = null;
 
@@ -14,7 +14,7 @@ const getUnifiedConnection = () => {
   }
 
   if (!UNIFIED_DB_URI) {
-    console.warn('ActivityHub: UNIFIED_DB_URI is not set in .env');
+    console.warn('ITHub: UNIFIED_DB_URI is not set in .env');
     return null;
   }
 
@@ -28,63 +28,37 @@ const getUnifiedConnection = () => {
     });
 
     unifiedConn.on('connected', () => {
-      console.log('ActivityHub: Connected to Unified Portal Database (digital_services) successfully');
+      console.log('ITHub: Connected to Unified Portal Database (digital_services) successfully');
     });
 
     unifiedConn.on('error', (err) => {
-      console.warn('ActivityHub: Unified DB connection warning:', err.message);
+      console.warn('ITHub: Unified DB connection warning:', err.message);
     });
 
-    // 1. EcapActivity Schema
-    const ecapActivitySchema = new mongoose.Schema({
+    // 1. EcapIT Schema (maps to ecap_activities in digital_services)
+    const ecapITSchema = new mongoose.Schema({
       approvalNumber: { type: String, trim: true, index: true },
       ecapActivityId: { type: String, trim: true, index: true },
-      activityName: { type: String, required: true },
+      ecapITId: { type: String, trim: true, index: true },
+      activityName: { type: String },
+      ITName: { type: String },
       deanCategory: { type: String },
       academicYear: { type: String, default: '2026-27' },
       activityDate: { type: Date },
+      ITDate: { type: Date },
       endDate: { type: Date },
       venue: { type: String, default: '' },
       activityType: { type: String, default: 'Workshop' },
+      ITType: { type: String, default: 'Workshop' },
       targetAudience: { type: String, default: 'Both' },
       status: { type: String, default: 'Approved' },
       description: { type: String, default: '' },
       isRegistrationPublished: { type: Boolean, default: false, index: true },
-      registrationConfig: {
-        applicableBoys: { type: Boolean, default: true },
-        applicableGirls: { type: Boolean, default: true },
-        applicableHostlers: { type: Boolean, default: false },
-        hasFee: { type: String, enum: ['Yes', 'No'], default: 'No' },
-        amount: { type: String, default: '' },
-        audienceType: { type: String, default: 'Both Student & Faculty' },
-        academicYear: { type: String, default: '2026-27' },
-        publishedAt: { type: Date },
-        publishedByFacultyId: { type: String, default: '' },
-        publishedByFacultyName: { type: String, default: '' },
-      },
-      registeredParticipants: [{
-        registrationId: String,
-        userType: String,
-        institutionId: String,
-        userName: String,
-        department: String,
-        email: String,
-        phone: String,
-        gender: String,
-        academicYear: String,
-        registeredAt: { type: Date, default: Date.now },
-      }],
-      facultyCoordinator: {
-        name: String,
-        facultyId: String,
-        email: String,
-        department: String,
-      },
-      studentCoordinator: {
-        name: String,
-        rollNumber: String,
-      }
-    }, { collection: 'ecap_activities', timestamps: true });
+      registrationConfig: { type: mongoose.Schema.Types.Mixed, default: {} },
+      registeredParticipants: [{ type: mongoose.Schema.Types.Mixed }],
+      facultyCoordinator: { type: mongoose.Schema.Types.Mixed },
+      studentCoordinator: { type: mongoose.Schema.Types.Mixed }
+    }, { collection: 'ecap_activities', timestamps: true, strict: false });
 
     // 2. CentralEventStudentRegistration Schema
     const participantSubSchema = new mongoose.Schema({
@@ -112,7 +86,7 @@ const getUnifiedConnection = () => {
       roll_number: { type: String, required: true, uppercase: true, index: true },
       typeCode: { type: String, default: 'UNIVERSITY', index: true },
       registrationNumber: { type: String, index: true },
-      ecapActivityId: { type: String, default: '', index: true },
+      ecapITId: { type: String, default: '', index: true },
       approvalNumber: { type: String, default: '', index: true },
       eventTitle: { type: String },
       userType: { type: String, default: 'STUDENT', index: true },
@@ -127,18 +101,18 @@ const getUnifiedConnection = () => {
         paidAt: { type: Date, default: Date.now }
       },
       status: { type: String, default: 'CONFIRMED' },
-      created_by: { type: String, default: 'activity_hub_student_portal' },
+      created_by: { type: String, default: 'IT-HUB_student_portal' },
       created_at: { type: Date, default: Date.now },
       updated_at: { type: Date, default: Date.now },
     }, { collection: 'central_event_student_registrations' });
 
-    EcapActivity = unifiedConn.models.EcapActivity || unifiedConn.model('EcapActivity', ecapActivitySchema);
+    EcapIT = unifiedConn.models.EcapIT || unifiedConn.model('EcapIT', ecapITSchema);
     CentralEventStudentRegistration = unifiedConn.models.CentralEventStudentRegistration || unifiedConn.model('CentralEventStudentRegistration', centralRegSchema);
     CentralEventFacultyRegistration = unifiedConn.models.CentralEventFacultyRegistration || unifiedConn.model('CentralEventFacultyRegistration', centralRegSchema, 'central_event_faculty_registrations');
 
     return unifiedConn;
   } catch (err) {
-    console.warn('ActivityHub: Could not initialize Unified DB connection:', err.message);
+    console.warn('ITHub: Could not initialize Unified DB connection:', err.message);
     return null;
   }
 };
@@ -156,12 +130,12 @@ const ensureUnifiedConnection = async () => {
 getUnifiedConnection();
 
 /**
- * Fetch all released/published activities for students from the Unified Portal
+ * Fetch all released/published events for students from the Unified Portal
  */
-const getPublishedUnifiedActivities = async ({ rollNumber = '' } = {}) => {
+const getPublishedUnifiedevents = async ({ rollNumber = '' } = {}) => {
   try {
     await ensureUnifiedConnection();
-    if (!EcapActivity) return [];
+    if (!EcapIT) return [];
 
     const query = {
       isRegistrationPublished: true,
@@ -172,14 +146,14 @@ const getPublishedUnifiedActivities = async ({ rollNumber = '' } = {}) => {
       ]
     };
 
-    const activities = await EcapActivity.find(query)
-      .sort({ activityDate: -1, createdAt: -1 })
+    const events = await EcapIT.find(query)
+      .sort({ activityDate: -1, ITDate: -1, createdAt: -1 })
       .lean();
 
-    if (!activities || activities.length === 0) return [];
+    if (!events || events.length === 0) return [];
 
-    const approvalNumbers = activities.map(a => a.approvalNumber).filter(Boolean);
-    const activityNames = activities.map(a => a.activityName).filter(Boolean);
+    const approvalNumbers = events.map(a => a.approvalNumber).filter(Boolean);
+    const eventNames = events.map(a => a.activityName || a.ITName).filter(Boolean);
 
     // Check student registrations if rollNumber is provided
     let regMap = new Map();
@@ -190,7 +164,7 @@ const getPublishedUnifiedActivities = async ({ rollNumber = '' } = {}) => {
         roll_number: cleanRoll,
         $or: [
           { approvalNumber: { $in: approvalNumbers } },
-          { event_name: { $in: activityNames } }
+          { event_name: { $in: eventNames } }
         ]
       }).select('approvalNumber event_name payment status registrationNumber fee').lean();
 
@@ -200,8 +174,11 @@ const getPublishedUnifiedActivities = async ({ rollNumber = '' } = {}) => {
       });
     }
 
-    return activities.map(act => {
-      const regMatch = (act.approvalNumber && regMap.get(act.approvalNumber)) || (act.activityName && regMap.get(act.activityName));
+    return events.map(act => {
+      const name = act.activityName || act.ITName || '';
+      const actType = act.activityType || act.ITType || 'Workshop';
+      const actDate = act.activityDate || act.ITDate || new Date();
+      const regMatch = (act.approvalNumber && regMap.get(act.approvalNumber)) || (name && regMap.get(name));
       const arrayMatch = rollNumber && Array.isArray(act.registeredParticipants) && act.registeredParticipants.find(p => String(p.institutionId || '').toUpperCase() === String(rollNumber).toUpperCase());
       const isReg = Boolean(regMatch || arrayMatch);
 
@@ -227,20 +204,29 @@ const getPublishedUnifiedActivities = async ({ rollNumber = '' } = {}) => {
         }
       }
 
+      const deptList = Array.isArray(act.registrationConfig?.applicableDepartments)
+        ? act.registrationConfig.applicableDepartments.map(d => d.name || d.code).filter(Boolean)
+        : [];
+      const deptDisplay = deptList.length > 0
+        ? deptList.join(', ')
+        : (act.registrationConfig?.applicableSchoolName || act.deanCategory || 'University Central');
+
       return {
         _id: String(act._id),
-        activityId: act.ecapActivityId || String(act._id),
+        ITId: act.ecapActivityId || act.ecapITId || String(act._id),
         approvalNumber: act.approvalNumber || '',
-        title: act.activityName,
-        type: act.activityType || 'Workshop',
-        activityType: act.activityType || 'Workshop',
-        department: act.deanCategory || 'University Central',
+        title: name,
+        type: actType,
+        ITType: actType,
+        department: deptDisplay,
         deanCategory: act.deanCategory || '',
+        applicableSchoolName: act.registrationConfig?.applicableSchoolName || '',
+        applicableDepartments: deptList,
         academicYear: act.registrationConfig?.academicYear || act.academicYear || '2026-27',
-        startDate: act.activityDate || new Date(),
-        endDate: act.endDate || act.activityDate || new Date(),
+        startDate: actDate,
+        endDate: act.endDate || actDate,
         venue: act.venue || 'Aditya University Campus',
-        description: act.description || `Official university activity sanctioned by ${act.deanCategory || 'Academic Council'}.`,
+        description: act.description || `Official university event sanctioned by ${act.deanCategory || 'Academic Council'}.`,
         targetAudience: act.registrationConfig?.audienceType || act.targetAudience || 'Both',
         registrationCount: Array.isArray(act.registeredParticipants) ? act.registeredParticipants.length : 0,
         isRegistered: isReg,
@@ -259,44 +245,50 @@ const getPublishedUnifiedActivities = async ({ rollNumber = '' } = {}) => {
           applicableHostlers: act.registrationConfig?.applicableHostlers ?? false,
         },
         coordinator: {
-          facultyName: act.facultyCoordinator?.name || act.registrationConfig?.publishedByFacultyName || 'Faculty Coordinator',
+          facultyName: act.facultyCoordinator?.facultyName || act.facultyCoordinator?.name || act.registrationConfig?.publishedByFacultyName || 'Faculty Coordinator',
           facultyId: act.facultyCoordinator?.facultyId || act.registrationConfig?.publishedByFacultyId || '',
         }
       };
     });
   } catch (err) {
-    console.error('Error fetching published unified activities:', err.message);
+    console.error('Error fetching published unified events:', err.message);
     return [];
   }
 };
 
 /**
- * Get single published Unified activity details by ID
+ * Get single published Unified IT details by ID
  */
-const getUnifiedActivityById = async (id, { rollNumber = '' } = {}) => {
+const getUnifiedITById = async (id, { rollNumber = '' } = {}) => {
   try {
     await ensureUnifiedConnection();
-    if (!EcapActivity) return null;
+    if (!EcapIT) return null;
 
     let act = null;
     if (mongoose.Types.ObjectId.isValid(id)) {
-      act = await EcapActivity.findById(id).lean();
+      act = await EcapIT.findById(id).lean();
     }
     if (!act) {
-      act = await EcapActivity.findOne({
+      act = await EcapIT.findOne({
         $or: [
           { approvalNumber: id },
-          { ecapActivityId: id }
+          { ecapActivityId: id },
+          { ecapITId: id }
         ]
       }).lean();
     }
 
     if (!act || !act.isRegistrationPublished) return null;
 
+    const actName = act.activityName || act.ITName || '';
+    const actType = act.activityType || act.ITType || 'Workshop';
+    const actDate = act.activityDate || act.ITDate || new Date();
+    const actEcapId = act.ecapActivityId || act.ecapITId || '';
+
     const matchClauses = [
       act.approvalNumber ? { approvalNumber: act.approvalNumber } : null,
-      act.activityName ? { event_name: act.activityName } : null,
-      act.ecapActivityId ? { ecapActivityId: act.ecapActivityId } : null,
+      actName ? { event_name: actName } : null,
+      actEcapId ? { ecapITId: actEcapId } : null,
     ].filter(Boolean);
 
     const fee = act.registrationConfig?.hasFee === 'Yes'
@@ -337,20 +329,27 @@ const getUnifiedActivityById = async (id, { rollNumber = '' } = {}) => {
       }
     }
 
+    const deptList = Array.isArray(act.registrationConfig?.applicableDepartments)
+      ? act.registrationConfig.applicableDepartments.map(d => d.name || d.code).filter(Boolean)
+      : [];
+    const deptDisplay = deptList.length > 0
+      ? deptList.join(', ')
+      : (act.registrationConfig?.applicableSchoolName || act.deanCategory || 'University Central');
+
     return {
       _id: String(act._id),
-      activityId: act.ecapActivityId || String(act._id),
+      ITId: actEcapId || String(act._id),
       approvalNumber: act.approvalNumber || '',
-      title: act.activityName,
-      type: act.activityType || 'Workshop',
-      activityType: act.activityType || 'Workshop',
-      department: act.deanCategory || 'University Central',
+      title: actName,
+      type: actType,
+      ITType: actType,
+      department: deptDisplay,
       deanCategory: act.deanCategory || '',
       academicYear: act.registrationConfig?.academicYear || act.academicYear || '2026-27',
-      startDate: act.activityDate || new Date(),
-      endDate: act.endDate || act.activityDate || new Date(),
+      startDate: actDate,
+      endDate: act.endDate || actDate,
       venue: act.venue || 'Aditya University Campus',
-      description: act.description || `Official university activity sanctioned by ${act.deanCategory || 'Academic Council'}.`,
+      description: act.description || `Official university event sanctioned by ${act.deanCategory || 'Academic Council'}.`,
       targetAudience: act.registrationConfig?.audienceType || act.targetAudience || 'Both',
       isRegistered: isReg,
       paymentStatus,
@@ -370,47 +369,48 @@ const getUnifiedActivityById = async (id, { rollNumber = '' } = {}) => {
         applicableHostlers: act.registrationConfig?.applicableHostlers ?? false,
       },
       coordinator: {
-        facultyName: act.facultyCoordinator?.name || act.registrationConfig?.publishedByFacultyName || 'Faculty Coordinator',
+        facultyName: act.facultyCoordinator?.facultyName || act.facultyCoordinator?.name || act.registrationConfig?.publishedByFacultyName || 'Faculty Coordinator',
         facultyId: act.facultyCoordinator?.facultyId || act.registrationConfig?.publishedByFacultyId || '',
       }
     };
   } catch (err) {
-    console.error('Error fetching single unified activity:', err.message);
+    console.error('Error fetching single unified IT:', err.message);
     return null;
   }
 };
 
 /**
- * Register a student for a Unified activity
+ * Register a student for a Unified IT
  * Saves directly into `central_event_student_registrations` with `typeCode: 'UNIVERSITY'`
- * and appends to `activity.registeredParticipants` in `ecap_activities`
+ * and appends to `IT.registeredParticipants` in `ecap_events`
  */
-const registerStudentForUnifiedActivity = async (activityId, studentData) => {
+const registerStudentForUnifiedIT = async (ITId, studentData) => {
   try {
     await ensureUnifiedConnection();
-    if (!EcapActivity || !CentralEventStudentRegistration) {
+    if (!EcapIT || !CentralEventStudentRegistration) {
       throw new Error('Unified database connection is not ready');
     }
 
     let act = null;
-    if (mongoose.Types.ObjectId.isValid(activityId)) {
-      act = await EcapActivity.findById(activityId).lean();
+    if (mongoose.Types.ObjectId.isValid(ITId)) {
+      act = await EcapIT.findById(ITId).lean();
     }
     if (!act) {
-      act = await EcapActivity.findOne({
+      act = await EcapIT.findOne({
         $or: [
-          { approvalNumber: activityId },
-          { ecapActivityId: activityId }
+          { approvalNumber: ITId },
+          { ecapActivityId: ITId },
+          { ecapITId: ITId }
         ]
       }).lean();
     }
 
     if (!act) {
-      throw new Error('Activity not found in Unified Portal');
+      throw new Error('Event not found in Unified Portal');
     }
 
     if (!act.isRegistrationPublished) {
-      throw new Error('This activity is not currently published for registration');
+      throw new Error('This event is not currently published for registration');
     }
 
     const cleanRoll = String(studentData.rollNumber || studentData.institutionId || '').toUpperCase().trim();
@@ -418,10 +418,13 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
       throw new Error('Roll number is required for registration');
     }
 
+    const actName = act.activityName || act.ITName || '';
+    const actEcapId = act.ecapActivityId || act.ecapITId || '';
+
     const matchClauses = [
       act.approvalNumber ? { approvalNumber: act.approvalNumber } : null,
-      act.activityName ? { event_name: act.activityName } : null,
-      act.ecapActivityId ? { ecapActivityId: act.ecapActivityId } : null,
+      actName ? { event_name: actName } : null,
+      actEcapId ? { ecapITId: actEcapId } : null,
     ].filter(Boolean);
 
     // 1. Check duplicate registration
@@ -437,8 +440,8 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
     );
 
     if (existing && !inArray) {
-      // Backfill ecap_activities.registeredParticipants if central registration already exists
-      await EcapActivity.updateOne(
+      // Backfill ecap_events.registeredParticipants if central registration already exists
+      await EcapIT.updateOne(
         { _id: act._id, 'registeredParticipants.institutionId': { $ne: cleanRoll } },
         {
           $push: {
@@ -463,7 +466,7 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
       return {
         alreadyRegistered: true,
         registrationId: existing?.registrationNumber || 'REG-EXISTING',
-        message: 'You have already registered for this activity!'
+        message: 'You have already registered for this IT!'
       };
     }
 
@@ -492,7 +495,7 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
     const keyId = process.env.RZP_KEY_ID || process.env.RAZORPAY_KEY_ID;
     const keySecret = process.env.RZP_KEY_SECRET || process.env.RAZORPAY_KEY_SECRET;
 
-    // Create Razorpay Order if paid activity and not yet paid
+    // Create Razorpay Order if paid IT and not yet paid
     let razorpayOrderId = studentData.razorpay_order_id || null;
     if (feeAmount > 0 && !isPaid && !razorpayOrderId && keyId && keySecret) {
       try {
@@ -509,7 +512,7 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
             notes: {
               registrationNumber: regId,
               studentRoll: cleanRoll,
-              activityName: act.activityName
+              ITName: actName
             }
           })
         });
@@ -523,7 +526,7 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
     }
 
     const now = new Date();
-    const startDate = act.activityDate ? new Date(act.activityDate) : now;
+    const startDate = (act.activityDate || act.ITDate) ? new Date(act.activityDate || act.ITDate) : now;
     const endDate = act.endDate ? new Date(act.endDate) : startDate;
 
     const paymentStatus = feeAmount === 0 ? 'FREE' : (isPaid ? 'PAID' : 'PENDING');
@@ -532,7 +535,7 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
     // 2. Save directly to central_event_student_registrations
     const newReg = new CentralEventStudentRegistration({
       academic_year: acYear,
-      event_name: act.activityName,
+      event_name: actName,
       nature: 'Other',
       within_state: 'Yes',
       start_date: startDate,
@@ -542,9 +545,9 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
       roll_number: cleanRoll,
       typeCode: 'UNIVERSITY',
       registrationNumber: regId,
-      ecapActivityId: act.ecapActivityId || '',
+      ecapITId: actEcapId,
       approvalNumber: act.approvalNumber || '',
-      eventTitle: act.activityName,
+      eventTitle: actName,
       userType: 'STUDENT',
       participant: {
         name: studentName,
@@ -570,6 +573,7 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
         paymentId: studentData.razorpay_payment_id || null
       },
       status: registrationStatus,
+      additionalFields: studentData.additionalFields || {},
       created_by: 'student_portal_integration',
       created_at: now,
       updated_at: now
@@ -577,8 +581,8 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
 
     await newReg.save();
 
-    // 3. Atomically append to registeredParticipants in ecap_activities (avoids full-document __v conflict)
-    await EcapActivity.updateOne(
+    // 3. Atomically append to registeredParticipants in ecap_events (avoids full-document __v conflict)
+    await EcapIT.updateOne(
       { _id: act._id, 'registeredParticipants.institutionId': { $ne: cleanRoll } },
       {
         $push: {
@@ -594,6 +598,7 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
             academicYear: acYear,
             amount: String(feeAmount),
             paymentStatus,
+            additionalFields: studentData.additionalFields || {},
             registeredAt: now
           }
         }
@@ -605,7 +610,7 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
       registrationId: regId,
       registrationNumber: regId,
       paymentReference: `PAY-${regId}`,
-      activityTitle: act.activityName,
+      ITTitle: actName,
       studentName,
       rollNumber: cleanRoll,
       academicYear: acYear,
@@ -620,28 +625,28 @@ const registerStudentForUnifiedActivity = async (activityId, studentData) => {
       isPaid
     };
   } catch (err) {
-    console.error('Error registering student for unified activity:', err);
+    console.error('Error registering student for unified IT:', err);
     throw err;
   }
 };
 
 /**
- * Fetch registrations for a specific Unified activity (for faculty coordinator view)
+ * Fetch registrations for a specific Unified IT (for faculty coordinator view)
  */
-const getUnifiedActivityRegistrations = async (activityId) => {
+const getUnifiedITRegistrations = async (ITId) => {
   try {
     await ensureUnifiedConnection();
-    if (!EcapActivity || !CentralEventStudentRegistration) return [];
+    if (!EcapIT || !CentralEventStudentRegistration) return [];
 
     let act = null;
-    if (mongoose.Types.ObjectId.isValid(activityId)) {
-      act = await EcapActivity.findById(activityId).lean();
+    if (mongoose.Types.ObjectId.isValid(ITId)) {
+      act = await EcapIT.findById(ITId).lean();
     }
     if (!act) {
-      act = await EcapActivity.findOne({
+      act = await EcapIT.findOne({
         $or: [
-          { approvalNumber: activityId },
-          { ecapActivityId: activityId }
+          { approvalNumber: ITId },
+          { ecapITId: ITId }
         ]
       }).lean();
     }
@@ -650,8 +655,8 @@ const getUnifiedActivityRegistrations = async (activityId) => {
 
     const matchClauses = [
       act.approvalNumber ? { approvalNumber: act.approvalNumber } : null,
-      act.activityName ? { event_name: act.activityName } : null,
-      act.ecapActivityId ? { ecapActivityId: act.ecapActivityId } : null,
+      act.ITName ? { event_name: act.ITName } : null,
+      act.ecapITId ? { ecapITId: act.ecapITId } : null,
     ].filter(Boolean);
 
     if (matchClauses.length === 0) return [];
@@ -679,7 +684,7 @@ const getUnifiedActivityRegistrations = async (activityId) => {
       paymentStatus: r.payment?.status || 'FREE'
     }));
   } catch (err) {
-    console.error('Error fetching unified activity registrations:', err.message);
+    console.error('Error fetching unified IT registrations:', err.message);
     return [];
   }
 };
@@ -702,17 +707,17 @@ const getStudentUnifiedRegistrations = async (rollNumber) => {
     const approvalNumbers = regs.map(r => r.approvalNumber).filter(Boolean);
     const eventNames = regs.map(r => r.event_name).filter(Boolean);
 
-    const acts = EcapActivity
-      ? await EcapActivity.find({
+    const acts = EcapIT
+      ? await EcapIT.find({
         $or: [
           ...(approvalNumbers.length ? [{ approvalNumber: { $in: approvalNumbers } }] : []),
-          ...(eventNames.length ? [{ activityName: { $in: eventNames } }] : [])
+          ...(eventNames.length ? [{ activityName: { $in: eventNames } }, { ITName: { $in: eventNames } }] : [])
         ]
       }).lean()
       : [];
 
     const actByApproval = new Map(acts.filter(a => a.approvalNumber).map(a => [a.approvalNumber, a]));
-    const actByName = new Map(acts.filter(a => a.activityName).map(a => [a.activityName, a]));
+    const actByName = new Map(acts.filter(a => a.activityName || a.ITName).map(a => [a.activityName || a.ITName, a]));
 
     return regs.map(r => {
       const act = (r.approvalNumber && actByApproval.get(r.approvalNumber)) || actByName.get(r.event_name) || {};
@@ -756,19 +761,19 @@ const getStudentUnifiedRegistrations = async (rollNumber) => {
           feeAmount: feeAmount > 0 ? `₹${feeAmount}` : 'Free',
           source: 'UNIFIED_PORTAL'
         },
-        activity: {
+        IT: {
           _id: act._id ? String(act._id) : String(r._id),
-          title: r.event_name || r.eventTitle || act.activityName || 'University Activity',
-          type: act.activityType || 'University Activity',
-          activityType: act.activityType || 'University Activity',
+          title: r.event_name || r.eventTitle || act.activityName || act.ITName || 'University Event',
+          type: act.activityType || act.ITType || 'University Event',
+          ITType: act.activityType || act.ITType || 'University Event',
           department: act.deanCategory || r.participant?.branch || 'University Central',
-          startDate: r.start_date || act.activityDate,
+          startDate: r.start_date || act.activityDate || act.ITDate,
           endDate: r.end_date || act.endDate,
           hasFee: act.registrationConfig?.hasFee === 'Yes' || feeAmount > 0,
           feeAmount,
           paymentStatus
         },
-        typeInfo: { label: act.activityType || 'University Activity', color: '#2b4fd8' },
+        typeInfo: { label: act.activityType || act.ITType || 'University Event', color: '#2b4fd8' },
         source: 'UNIFIED_PORTAL'
       };
     });
@@ -781,10 +786,10 @@ const getStudentUnifiedRegistrations = async (rollNumber) => {
 /**
  * Verify payment status for a registered student
  */
-const verifyStudentActivityPayment = async ({ registrationNumber, razorpay_payment_id, razorpay_order_id, razorpay_signature }) => {
+const verifyStudentITPayment = async ({ registrationNumber, razorpay_payment_id, razorpay_order_id, razorpay_signature }) => {
   try {
     await ensureUnifiedConnection();
-    if (!CentralEventStudentRegistration || !EcapActivity) return false;
+    if (!CentralEventStudentRegistration || !EcapIT) return false;
     const now = new Date();
 
     let reg = await CentralEventStudentRegistration.findOne({ registrationNumber }).lean();
@@ -839,7 +844,7 @@ const verifyStudentActivityPayment = async ({ registrationNumber, razorpay_payme
       );
     }
 
-    await EcapActivity.updateOne(
+    await EcapIT.updateOne(
       { 'registeredParticipants.registrationId': registrationNumber },
       {
         $set: {
@@ -862,9 +867,9 @@ const verifyStudentActivityPayment = async ({ registrationNumber, razorpay_payme
           roll_number: reg.roll_number,
           student_name: reg.student_name || reg.faculty_name,
           faculty_name: reg.faculty_name || reg.student_name,
-          activityName: reg.event_name || reg.activityName || reg.eventTitle || '',
-          eventTitle: reg.event_name || reg.activityName || reg.eventTitle || '',
-          eventName: reg.event_name || reg.activityName || reg.eventTitle || '',
+          ITName: reg.event_name || reg.ITName || reg.eventTitle || '',
+          eventTitle: reg.event_name || reg.ITName || reg.eventTitle || '',
+          eventName: reg.event_name || reg.ITName || reg.eventTitle || '',
           category: reg.category || reg.deanCategory || '',
           department: reg.department || '',
           amount: reg.fee?.amount || 0,
@@ -896,13 +901,13 @@ const verifyStudentActivityPayment = async ({ registrationNumber, razorpay_payme
         // Use only central_event_faculty_payments for faculty and central_event_student_payments for students
         await db.collection(targetPaymentColl).insertOne(auditDoc);
       } catch (payAuditErr) {
-        console.warn('Could not insert audit payment record in ActivityHub:', payAuditErr.message);
+        console.warn('Could not insert audit payment record in ITHub:', payAuditErr.message);
       }
     }
 
     return true;
   } catch (err) {
-    console.error('Error verifying student activity payment:', err);
+    console.error('Error verifying student IT payment:', err);
     return false;
   }
 };
@@ -950,17 +955,19 @@ const initiateStudentPayment = async ({ registrationNumber, rollNumber, user }) 
     };
   }
 
-  // Fetch latest published fee configuration from EcapActivity
+  // Fetch latest published fee configuration from EcapIT
   let latestFeeAmount = null;
-  if (EcapActivity) {
+  if (EcapIT) {
     const actQuery = [
       reg.approvalNumber ? { approvalNumber: reg.approvalNumber } : null,
-      reg.ecapActivityId ? { ecapActivityId: reg.ecapActivityId } : null,
-      reg.event_name ? { activityName: reg.event_name } : null
+      reg.ecapITId ? { ecapActivityId: reg.ecapITId } : null,
+      reg.ecapITId ? { ecapITId: reg.ecapITId } : null,
+      reg.event_name ? { activityName: reg.event_name } : null,
+      reg.event_name ? { ITName: reg.event_name } : null
     ].filter(Boolean);
 
     if (actQuery.length > 0) {
-      const act = await EcapActivity.findOne({ $or: actQuery }).lean();
+      const act = await EcapIT.findOne({ $or: actQuery }).lean();
       if (act) {
         if (act.registrationConfig?.hasFee === 'Yes' && act.registrationConfig?.amount) {
           latestFeeAmount = parseFloat(act.registrationConfig.amount) || 0;
@@ -1010,7 +1017,7 @@ const initiateStudentPayment = async ({ registrationNumber, rollNumber, user }) 
           notes: {
             registrationNumber: reg.registrationNumber,
             rollNumber: reg.roll_number,
-            activityTitle: reg.event_name
+            ITTitle: reg.event_name
           }
         })
       });
@@ -1034,7 +1041,7 @@ const initiateStudentPayment = async ({ registrationNumber, rollNumber, user }) 
                 }
               }
             ),
-            EcapActivity.updateOne(
+            EcapIT.updateOne(
               { 'registeredParticipants.registrationId': reg.registrationNumber },
               {
                 $set: {
@@ -1076,7 +1083,7 @@ const initiateStudentPayment = async ({ registrationNumber, rollNumber, user }) 
     amount: feeAmount,
     currency: 'INR',
     registrationNumber: reg.registrationNumber,
-    activityTitle: reg.event_name || 'University Activity',
+    ITTitle: reg.event_name || 'University IT',
     studentName: reg.student_name || user?.name || `Student (${reg.roll_number})`,
     rollNumber: reg.roll_number,
     email: reg.participant?.email || user?.email || '',
@@ -1087,12 +1094,12 @@ const initiateStudentPayment = async ({ registrationNumber, rollNumber, user }) 
 module.exports = {
   getUnifiedConnection,
   ensureUnifiedConnection,
-  getPublishedUnifiedActivities,
-  getUnifiedActivityById,
-  registerStudentForUnifiedActivity,
+  getPublishedUnifiedevents,
+  getUnifiedITById,
+  registerStudentForUnifiedIT,
   initiateStudentPayment,
-  verifyStudentActivityPayment,
-  getUnifiedActivityRegistrations,
+  verifyStudentITPayment,
+  getUnifiedITRegistrations,
   getStudentUnifiedRegistrations
 };
 

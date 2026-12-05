@@ -17,6 +17,7 @@ app.use(cors({
 app.use(express.json());
 
 app.use('/api/auth', require('./routes/auth'));
+app.use('/api/events', require('./routes/activities'));
 app.use('/api/activities', require('./routes/activities'));
 app.use('/api/student', require('./routes/student'));
 app.use('/api', require('./routes/misc'));
@@ -27,14 +28,14 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5000;
-const MONGO_URI = process.env.MONGO_URI;
+const UNIFIED_DB_URI = process.env.UNIFIED_DB_URI;
 
-if (!MONGO_URI) {
-  console.error('MONGO_URI is missing in .env file');
+if (!UNIFIED_DB_URI) {
+  console.error('UNIFIED_DB_URI is missing in .env file');
   process.exit(1);
 }
 
-mongoose.connect(MONGO_URI)
+mongoose.connect(UNIFIED_DB_URI)
   .then(() => {
     console.log('Connected to MongoDB successfully');
     app.listen(PORT, () => console.log(`API running on http://localhost:${PORT}`));

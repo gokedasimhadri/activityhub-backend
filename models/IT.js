@@ -20,4 +20,4 @@ const schema = new Schema({
 schema.index({ department: 1, academicYear: 1, type: 1 });
 schema.index({ status: 1, startDate: -1 });
 
-module.exports = model('Activity', schema);
+module.exports = model('IT', schema);

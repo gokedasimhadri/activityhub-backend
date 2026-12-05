@@ -1,7 +1,7 @@
 const router = require('express').Router();
-const Activity = require('../models/Activity');
+const IT = require('../models/IT');
 const StudentRegistration = require('../models/StudentRegistration');
-const { auth } = require('../middleware/auth');
+const { auth, resolveUserById } = require('../middleware/auth');
 const { TYPES } = require('../config/types');
 const unifiedIntegration = require('../services/unifiedIntegration');
 const { fetchStudentByRollNumber } = require('../services/studentApiService');
@@ -20,9 +20,8 @@ const optionalAuth = async (req, res, next) => {
     const token = (req.headers.authorization || '').replace('Bearer ', '');
     if (token) {
       const jwt = require('jsonwebtoken');
-      const User = require('../models/User');
       const { id } = jwt.verify(token, process.env.JWT_SECRET);
-      req.user = await User.findById(id).select('-password');
+      req.user = await resolveUserById(id);
     }
   } catch {
     // Ignore invalid token in optionalAuth
@@ -48,58 +47,58 @@ router.get('/lookup/:rollNumber', async (req, res) => {
 });
 
 /**
- * GET /api/student/activities
- * Public or authenticated list of activities available to students
- * Merges released activities from Unified Portal and local activities
+ * GET /api/student/events
+ * Public or authenticated list of events available to students
+ * Merges released events from Unified Portal and local events
  */
-router.get('/activities', optionalAuth, async (req, res) => {
+router.get('/events', optionalAuth, async (req, res) => {
   try {
     const studentRoll = req.user?.rollNumber || '';
 
-    // 1. Fetch published activities released from Unified Portal (Faculty Coordinator)
-    let unifiedActivities = [];
+    // 1. Fetch published events released from Unified Portal (Faculty Coordinator)
+    let unifiedevents = [];
     try {
-      unifiedActivities = await unifiedIntegration.getPublishedUnifiedActivities({ rollNumber: studentRoll });
+      unifiedevents = await unifiedIntegration.getPublishedUnifiedevents({ rollNumber: studentRoll });
     } catch (uErr) {
-      console.warn('Could not fetch Unified Portal activities:', uErr.message);
+      console.warn('Could not fetch Unified Portal events:', uErr.message);
     }
 
-    // Only activities where cards have been added and released by the Faculty Coordinator are visible to students
-    res.json(unifiedActivities);
+    // Only events where cards have been added and released by the Faculty Coordinator are visible to students
+    res.json(unifiedevents);
   } catch (err) {
-    console.error('Error fetching student activities:', err);
-    res.status(500).json({ message: 'Failed to retrieve activities' });
+    console.error('Error fetching student events:', err);
+    res.status(500).json({ message: 'Failed to retrieve events' });
   }
 });
 
 
 /**
- * GET /api/student/activities/:id
- * Activity details & registration form configuration
+ * GET /api/student/events/:id
+ * IT details & registration form configuration
  */
-router.get('/activities/:id', optionalAuth, async (req, res) => {
+router.get('/events/:id', optionalAuth, async (req, res) => {
   try {
     const actId = req.params.id;
     const studentRoll = req.user?.rollNumber || '';
 
-    // 1. Check if this is a Unified activity
+    // 1. Check if this is a Unified IT
     try {
-      const unifiedAct = await unifiedIntegration.getUnifiedActivityById(actId, { rollNumber: studentRoll });
+      const unifiedAct = await unifiedIntegration.getUnifiedITById(actId, { rollNumber: studentRoll });
       if (unifiedAct) {
         return res.json(unifiedAct);
       }
     } catch (uErr) {
-      console.warn('Unified activity lookup warning:', uErr.message);
+      console.warn('Unified IT lookup warning:', uErr.message);
     }
 
-    // 2. Fall back to local Activity
-    const a = await Activity.findById(actId).lean();
+    // 2. Fall back to local IT
+    const a = await IT.findById(actId).lean();
     if (!a) {
-      return res.status(404).json({ message: 'Activity not found' });
+      return res.status(404).json({ message: 'IT not found' });
     }
 
     if (a.targetAudience === 'Faculty') {
-      return res.status(403).json({ message: 'This activity is restricted to Faculty only' });
+      return res.status(403).json({ message: 'This IT is restricted to Faculty only' });
     }
 
     const typeConfig = TYPES[a.type];
@@ -112,7 +111,7 @@ router.get('/activities/:id', optionalAuth, async (req, res) => {
     let isRegistered = false;
     if (studentRoll) {
       const existing = await StudentRegistration.findOne({
-        activity: a._id,
+        IT: a._id,
         rollNumber: studentRoll.toUpperCase()
       });
       isRegistered = !!existing;
@@ -122,7 +121,7 @@ router.get('/activities/:id', optionalAuth, async (req, res) => {
       _id: a._id,
       title: a.title,
       type: a.type,
-      activityType: typeInfo.label,
+      ITType: typeInfo.label,
       typeInfo,
       fields,
       department: a.department,
@@ -137,14 +136,14 @@ router.get('/activities/:id', optionalAuth, async (req, res) => {
       isUnified: false
     });
   } catch (err) {
-    console.error('Error fetching activity details:', err);
-    res.status(500).json({ message: 'Failed to retrieve activity details' });
+    console.error('Error fetching IT details:', err);
+    res.status(500).json({ message: 'Failed to retrieve IT details' });
   }
 });
 
 /**
  * POST /api/student/register/:id
- * Student registers for an activity (Unified Portal or Local)
+ * Student registers for an IT (Unified Portal or Local)
  */
 router.post('/register/:id', auth, studentAuth, async (req, res) => {
   try {
@@ -155,26 +154,27 @@ router.post('/register/:id', auth, studentAuth, async (req, res) => {
       return res.status(400).json({ message: 'Roll number is required for registration' });
     }
 
-    // 1. Check if this is a Unified Portal activity
-    const unifiedAct = await unifiedIntegration.getUnifiedActivityById(actId, { rollNumber: cleanRoll });
+    // 1. Check if this is a Unified Portal IT
+    const unifiedAct = await unifiedIntegration.getUnifiedITById(actId, { rollNumber: cleanRoll });
     if (unifiedAct) {
       try {
-        const regResult = await unifiedIntegration.registerStudentForUnifiedActivity(actId, {
+        const regResult = await unifiedIntegration.registerStudentForUnifiedIT(actId, {
           rollNumber: cleanRoll,
           studentName: req.body.studentName || req.body.participantName || req.user.name,
           email: req.body.email || req.user.email,
           phone: req.body.phone || '',
           branch: req.body.branch || req.body.department || req.user.department || 'CSE',
           gender: req.body.gender || 'Male',
-          academicYear: req.body.academicYear || unifiedAct.academicYear || '2026-27'
+          academicYear: req.body.academicYear || unifiedAct.academicYear || '2026-27',
+          additionalFields: req.body.additionalFields || req.body.formData || {}
         });
 
         if (regResult.alreadyRegistered) {
           try {
             await StudentRegistration.create({
-              activity: unifiedAct._id,
-              activityTitle: unifiedAct.title,
-              activityType: unifiedAct.activityType || 'University Activity',
+              IT: unifiedAct._id,
+              ITTitle: unifiedAct.title,
+              ITType: unifiedAct.ITType || 'University IT',
               rollNumber: cleanRoll,
               studentName: req.body.studentName || req.user.name || '',
               formData: {
@@ -183,16 +183,16 @@ router.post('/register/:id', auth, studentAuth, async (req, res) => {
                 source: 'UNIFIED_PORTAL'
               }
             });
-          } catch {}
+          } catch { }
           return res.status(409).json({ message: regResult.message });
         }
 
         // Also cache locally in StudentRegistration for student's /my-registrations
         try {
           await StudentRegistration.create({
-            activity: unifiedAct._id,
-            activityTitle: unifiedAct.title,
-            activityType: unifiedAct.activityType || 'University Activity',
+            IT: unifiedAct._id,
+            ITTitle: unifiedAct.title,
+            ITType: unifiedAct.ITType || 'University IT',
             rollNumber: cleanRoll,
             studentName: req.body.studentName || req.user.name || '',
             formData: {
@@ -207,7 +207,7 @@ router.post('/register/:id', auth, studentAuth, async (req, res) => {
 
         return res.status(201).json({
           success: true,
-          message: 'Successfully registered for activity!',
+          message: 'Successfully registered for IT!',
           ...regResult
         });
       } catch (uRegErr) {
@@ -215,31 +215,31 @@ router.post('/register/:id', auth, studentAuth, async (req, res) => {
       }
     }
 
-    // 2. Handle Local Activity registration
-    const activity = await Activity.findById(actId);
-    if (!activity) {
-      return res.status(404).json({ message: 'Activity not found' });
+    // 2. Handle Local IT registration
+    const IT = await IT.findById(actId);
+    if (!IT) {
+      return res.status(404).json({ message: 'IT not found' });
     }
 
-    if (activity.targetAudience === 'Faculty') {
-      return res.status(403).json({ message: 'This activity is restricted to Faculty only' });
+    if (IT.targetAudience === 'Faculty') {
+      return res.status(403).json({ message: 'This IT is restricted to Faculty only' });
     }
 
-    if (activity.isEnabled === false && activity.status !== 'approved') {
-      return res.status(400).json({ message: 'This activity is not currently accepting registrations' });
+    if (IT.isEnabled === false && IT.status !== 'approved') {
+      return res.status(400).json({ message: 'This IT is not currently accepting registrations' });
     }
 
     // Check duplicate registration
-    const existing = await StudentRegistration.findOne({ activity: actId, rollNumber: cleanRoll });
+    const existing = await StudentRegistration.findOne({ IT: actId, rollNumber: cleanRoll });
     if (existing) {
-      return res.status(409).json({ message: 'You have already registered for this activity' });
+      return res.status(409).json({ message: 'You have already registered for this IT' });
     }
 
-    const typeInfo = TYPES[activity.type];
+    const typeInfo = TYPES[IT.type];
     const reg = await StudentRegistration.create({
-      activity: activity._id,
-      activityTitle: activity.title,
-      activityType: typeInfo?.label || activity.type,
+      IT: IT._id,
+      ITTitle: IT.title,
+      ITType: typeInfo?.label || IT.type,
       rollNumber: cleanRoll,
       studentName: req.user.name || '',
       formData: req.body.formData || req.body
@@ -248,7 +248,7 @@ router.post('/register/:id', auth, studentAuth, async (req, res) => {
     res.status(201).json(reg);
   } catch (err) {
     if (err.code === 11000) {
-      return res.status(409).json({ message: 'You have already registered for this activity' });
+      return res.status(409).json({ message: 'You have already registered for this IT' });
     }
     console.error('Registration error:', err);
     res.status(500).json({ message: 'Failed to complete registration' });
@@ -257,7 +257,7 @@ router.post('/register/:id', auth, studentAuth, async (req, res) => {
 
 /**
  * GET /api/student/my-registrations
- * List current student's registered activities (Local & Unified)
+ * List current student's registered events (Local & Unified)
  */
 router.get('/my-registrations', auth, studentAuth, async (req, res) => {
   try {
@@ -269,7 +269,7 @@ router.get('/my-registrations', auth, studentAuth, async (req, res) => {
     const [unifiedRegs, regs] = await Promise.all([
       unifiedIntegration.getStudentUnifiedRegistrations(rollNumber).catch(() => []),
       StudentRegistration.find({ rollNumber })
-        .populate('activity')
+        .populate('IT')
         .sort({ registeredAt: -1 })
         .lean()
     ]);
@@ -279,20 +279,20 @@ router.get('/my-registrations', auth, studentAuth, async (req, res) => {
 
     const unifiedFormatted = (unifiedRegs || []).map((u) => {
       if (u.formData?.registrationId) seenRegIds.add(u.formData.registrationId);
-      if (u.activity?.title) seenTitles.add(u.activity.title);
+      if (u.IT?.title) seenTitles.add(u.IT.title);
       return u;
     });
 
     const localFormatted = [];
     for (const r of regs) {
       const regId = r.formData?.registrationId;
-      const act = r.activity || {};
-      const title = act.title || r.activityTitle || 'Registered Activity';
+      const act = r.IT || {};
+      const title = act.title || r.ITTitle || 'Registered IT';
       if ((regId && seenRegIds.has(regId)) || (r.formData?.source === 'UNIFIED_PORTAL' && seenTitles.has(title))) {
         continue;
       }
-      const typeKey = act.type || (r.activityType || '').toLowerCase().replace(/[^a-z]/g, '_');
-      const typeInfo = TYPES[typeKey] || { label: r.activityType || act.type || 'Activity', color: '#2b4fd8' };
+      const typeKey = act.type || (r.ITType || '').toLowerCase().replace(/[^a-z]/g, '_');
+      const typeInfo = TYPES[typeKey] || { label: r.ITType || act.type || 'IT', color: '#2b4fd8' };
       localFormatted.push({
         _id: r._id,
         registeredAt: r.registeredAt,
@@ -300,11 +300,11 @@ router.get('/my-registrations', auth, studentAuth, async (req, res) => {
         paymentId: r.formData?.paymentId || null,
         feeAmount: r.formData?.feeAmount || 0,
         formData: r.formData || {},
-        activity: {
-          _id: act._id || r.activity,
+        IT: {
+          _id: act._id || r.IT,
           title,
           type: typeKey,
-          activityType: typeInfo.label,
+          ITType: typeInfo.label,
           department: act.department || '—',
           startDate: act.startDate,
           endDate: act.endDate
@@ -326,7 +326,7 @@ router.get('/my-registrations', auth, studentAuth, async (req, res) => {
 
 /**
  * GET /api/student/my-payments
- * List current student's payment transactions for registered activities
+ * List current student's payment transactions for registered events
  */
 router.get('/my-payments', auth, studentAuth, async (req, res) => {
   try {
@@ -346,11 +346,11 @@ router.get('/my-payments', auth, studentAuth, async (req, res) => {
       return {
         _id: u._id,
         registrationId: u.formData?.registrationId || String(u._id),
-        activityTitle: u.activity?.title || 'University Activity',
-        activityType: u.activity?.activityType || u.typeInfo?.label || 'Activity',
-        department: u.activity?.department || 'University Central',
-        startDate: u.activity?.startDate,
-        endDate: u.activity?.endDate,
+        ITTitle: u.IT?.title || 'University IT',
+        ITType: u.IT?.ITType || u.typeInfo?.label || 'IT',
+        department: u.IT?.department || 'University Central',
+        startDate: u.IT?.startDate,
+        endDate: u.IT?.endDate,
         amount: feeVal,
         currency: 'INR',
         paymentStatus: pStatus,
@@ -388,18 +388,18 @@ router.get('/my-payments', auth, studentAuth, async (req, res) => {
 
 /**
  * POST /api/student/initiate-payment
- * Generate or fetch Razorpay order for pending activity registration
+ * Generate or fetch Razorpay order for pending IT registration
  */
 router.post('/initiate-payment', auth, studentAuth, async (req, res) => {
   try {
-    const { registrationNumber, activityId } = req.body;
+    const { registrationNumber, ITId } = req.body;
     const cleanRoll = String(req.user.rollNumber || '').toUpperCase().trim();
-    if (!registrationNumber && !activityId) {
-      return res.status(400).json({ success: false, message: 'Registration number or activity ID is required' });
+    if (!registrationNumber && !ITId) {
+      return res.status(400).json({ success: false, message: 'Registration number or IT ID is required' });
     }
 
     const payOrder = await unifiedIntegration.initiateStudentPayment({
-      registrationNumber: registrationNumber || activityId,
+      registrationNumber: registrationNumber || ITId,
       rollNumber: cleanRoll,
       user: req.user
     });
@@ -418,7 +418,7 @@ router.post('/initiate-payment', auth, studentAuth, async (req, res) => {
 router.post('/verify-payment', auth, studentAuth, async (req, res) => {
   try {
     const { registrationNumber, razorpay_payment_id, razorpay_order_id, razorpay_signature } = req.body;
-    await unifiedIntegration.verifyStudentActivityPayment({
+    await unifiedIntegration.verifyStudentITPayment({
       registrationNumber,
       razorpay_payment_id,
       razorpay_order_id,

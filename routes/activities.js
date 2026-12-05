@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const Activity = require('../models/Activity');
+const IT = require('../models/IT');
 const Participant = require('../models/Participant');
 const StudentRegistration = require('../models/StudentRegistration');
 const { auth, role } = require('../middleware/auth');
@@ -12,25 +12,25 @@ const canSee = (u, a) => isAdmin(u) || a.department === u.department;
 const canEdit = (u, a) => isAdmin(u) || (String(a.createdBy._id || a.createdBy) === String(u._id) && ['draft', 'rejected'].includes(a.status));
 
 async function load(req, res) {
-  const a = await Activity.findById(req.params.id).populate('createdBy', 'name email');
-  if (!a || !canSee(req.user, a)) { res.status(404).json({ message: 'Activity not found' }); return null; }
+  const a = await IT.findById(req.params.id).populate('createdBy', 'name email');
+  if (!a || !canSee(req.user, a)) { res.status(404).json({ message: 'IT not found' }); return null; }
   return a;
 }
 
-// GET /api/activities/student-registrations — all student registrations across activities (MUST be before /:id)
+// GET /api/events/student-registrations — all student registrations across events (MUST be before /:id)
 router.get('/student-registrations', async (req, res) => {
   try {
     const regs = await StudentRegistration.find()
-      .populate('activity', 'title type department startDate endDate')
+      .populate('IT', 'title type department startDate endDate')
       .sort({ registeredAt: -1 })
       .lean();
 
     const formatted = regs.map((r) => ({
       _id: r._id,
-      activityId: r.activity?._id || r.activity,
-      activityTitle: r.activity?.title || r.activityTitle || 'Activity Hub Activity',
-      activityType: r.activity?.type || r.activityType || 'Workshop',
-      department: r.activity?.department || '—',
+      ITId: r.IT?._id || r.IT,
+      ITTitle: r.IT?.title || r.ITTitle || 'IT Hub IT',
+      ITType: r.IT?.type || r.ITType || 'Workshop',
+      department: r.IT?.department || '—',
       rollNumber: r.rollNumber,
       studentName: r.studentName,
       formData: r.formData || {},
@@ -52,14 +52,14 @@ router.get('/', async (req, res) => {
   if (academicYear) f.academicYear = academicYear;
   if (q) f.title = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
   if (isAdmin(req.user)) { if (department) f.department = department; } else f.department = req.user.department;
-  const items = await Activity.find(f).sort({ startDate: -1 }).limit(300).populate('createdBy', 'name').lean();
-  const counts = await Participant.aggregate([{ $match: { activity: { $in: items.map((i) => i._id) } } }, { $group: { _id: '$activity', n: { $sum: 1 } } }]);
+  const items = await IT.find(f).sort({ startDate: -1 }).limit(300).populate('createdBy', 'name').lean();
+  const counts = await Participant.aggregate([{ $match: { IT: { $in: items.map((i) => i._id) } } }, { $group: { _id: '$IT', n: { $sum: 1 } } }]);
   const map = Object.fromEntries(counts.map((c) => [String(c._id), c.n]));
 
   // Also include student registration counts
   const regCounts = await StudentRegistration.aggregate([
-    { $match: { activity: { $in: items.map((i) => i._id) } } },
-    { $group: { _id: '$activity', n: { $sum: 1 } } }
+    { $match: { IT: { $in: items.map((i) => i._id) } } },
+    { $group: { _id: '$IT', n: { $sum: 1 } } }
   ]);
   const regMap = Object.fromEntries(regCounts.map((c) => [String(c._id), c.n]));
 
@@ -72,9 +72,9 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
   const b = req.body;
-  if (!TYPES[b.type]) return res.status(400).json({ message: 'Choose a valid activity type' });
+  if (!TYPES[b.type]) return res.status(400).json({ message: 'Choose a valid IT type' });
   if (!b.title || !b.startDate || !b.academicYear) return res.status(400).json({ message: 'Title, academic year and start date are required' });
-  const a = await Activity.create({
+  const a = await IT.create({
     type: b.type, title: b.title, academicYear: b.academicYear, startDate: b.startDate, endDate: b.endDate || undefined,
     description: b.description, details: b.details || {},
     department: isAdmin(req.user) && b.department ? b.department : req.user.department, createdBy: req.user._id,
@@ -86,14 +86,14 @@ router.post('/', async (req, res) => {
 
 router.get('/:id', async (req, res) => {
   const a = await load(req, res); if (!a) return;
-  const participants = await Participant.find({ activity: a._id }).sort({ rollNumber: 1 });
-  const studentRegCount = await StudentRegistration.countDocuments({ activity: a._id });
+  const participants = await Participant.find({ IT: a._id }).sort({ rollNumber: 1 });
+  const studentRegCount = await StudentRegistration.countDocuments({ IT: a._id });
   res.json({ ...a.toObject(), participants, studentRegistrationCount: studentRegCount, canEdit: canEdit(req.user, a) });
 });
 
 router.put('/:id', async (req, res) => {
   const a = await load(req, res); if (!a) return;
-  if (!canEdit(req.user, a)) return res.status(403).json({ message: 'Only drafts or rejected activities can be edited' });
+  if (!canEdit(req.user, a)) return res.status(403).json({ message: 'Only drafts or rejected events can be edited' });
   for (const k of ['title', 'academicYear', 'startDate', 'description', 'details', 'targetAudience']) {
     if (k in req.body) a[k] = req.body[k];
   }
@@ -109,7 +109,7 @@ router.put('/:id', async (req, res) => {
 router.patch('/:id/toggle-enable', async (req, res) => {
   const a = await load(req, res); if (!a) return;
   if (!isHodOrAdmin(req.user) && String(a.createdBy._id || a.createdBy) !== String(req.user._id)) {
-    return res.status(403).json({ message: 'You do not have permission to enable/disable this activity' });
+    return res.status(403).json({ message: 'You do not have permission to enable/disable this IT' });
   }
   a.isEnabled = !a.isEnabled;
   await a.save();
@@ -131,32 +131,32 @@ router.patch('/:id/audience', async (req, res) => {
   res.json(a);
 });
 
-// GET /:id/student-registrations — get student registrations for this specific activity
+// GET /:id/student-registrations — get student registrations for this specific IT
 router.get('/:id/student-registrations', async (req, res) => {
   const a = await load(req, res); if (!a) return;
-  const regs = await StudentRegistration.find({ activity: a._id }).sort({ registeredAt: -1 }).lean();
+  const regs = await StudentRegistration.find({ IT: a._id }).sort({ registeredAt: -1 }).lean();
   res.json(regs);
 });
 
 router.delete('/:id', async (req, res) => {
   const a = await load(req, res); if (!a) return;
-  if (!canEdit(req.user, a)) return res.status(403).json({ message: 'You cannot delete this activity' });
-  await Participant.deleteMany({ activity: a._id });
-  await StudentRegistration.deleteMany({ activity: a._id });
+  if (!canEdit(req.user, a)) return res.status(403).json({ message: 'You cannot delete this IT' });
+  await Participant.deleteMany({ IT: a._id });
+  await StudentRegistration.deleteMany({ IT: a._id });
   await a.deleteOne();
   res.json({ ok: true });
 });
 
 router.post('/:id/submit', async (req, res) => {
   const a = await load(req, res); if (!a) return;
-  if (!canEdit(req.user, a)) return res.status(403).json({ message: 'You cannot submit this activity' });
+  if (!canEdit(req.user, a)) return res.status(403).json({ message: 'You cannot submit this IT' });
   a.status = 'submitted'; a.reviewNote = ''; await a.save();
   res.json(a);
 });
 
 router.post('/:id/review', role('hod', 'admin'), async (req, res) => {
   const a = await load(req, res); if (!a) return;
-  if (a.status !== 'submitted') return res.status(400).json({ message: 'Only submitted activities can be reviewed' });
+  if (a.status !== 'submitted') return res.status(400).json({ message: 'Only submitted events can be reviewed' });
   a.status = req.body.action === 'approve' ? 'approved' : 'rejected';
   a.reviewNote = req.body.note || '';
   await a.save();
@@ -169,7 +169,7 @@ router.post('/:id/participants', async (req, res) => {
   const rows = (req.body.participants || []).filter((p) => p.rollNumber && p.rollNumber.trim());
   let added = 0;
   try {
-    added = (await Participant.insertMany(rows.map((p) => ({ ...p, activity: a._id })), { ordered: false })).length;
+    added = (await Participant.insertMany(rows.map((p) => ({ ...p, IT: a._id })), { ordered: false })).length;
   } catch (e) { added = e.insertedDocs ? e.insertedDocs.length : 0; }   // duplicate roll numbers are skipped
   res.json({ added, skipped: rows.length - added });
 });
@@ -177,7 +177,7 @@ router.post('/:id/participants', async (req, res) => {
 router.delete('/:id/participants/:pid', async (req, res) => {
   const a = await load(req, res); if (!a) return;
   if (!canEdit(req.user, a)) return res.status(403).json({ message: 'Participants are locked after submission' });
-  await Participant.deleteOne({ _id: req.params.pid, activity: a._id });
+  await Participant.deleteOne({ _id: req.params.pid, IT: a._id });
   res.json({ ok: true });
 });
 
